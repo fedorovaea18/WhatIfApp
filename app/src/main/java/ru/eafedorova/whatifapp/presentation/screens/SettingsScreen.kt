@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -49,7 +51,6 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +67,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +98,35 @@ import ru.eafedorova.whatifapp.presentation.ui.theme.labelCapsSmall
 import java.io.File
 
 
+private data class NotificationStatus(
+    val permissionGranted: Boolean,
+    val channelEnabled: Boolean
+) {
+    val canShow: Boolean get() = permissionGranted && channelEnabled
+}
+
+private fun readNotificationStatus(context: Context): NotificationStatus {
+    val permissionGranted =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else true
+
+    val channelOn =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE)
+                    as android.app.NotificationManager
+            val channel = nm.getNotificationChannel("daily_question")
+            channel == null ||
+                    channel.importance != android.app.NotificationManager.IMPORTANCE_NONE
+        } else true
+
+    return NotificationStatus(permissionGranted, channelOn)
+}
+
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
@@ -114,32 +145,92 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     var notificationsPermissionGranted by remember { mutableStateOf(false) }
     var channelEnabled by remember { mutableStateOf(true) }
+    val canShowNotifications = notificationsPermissionGranted && channelEnabled
+
+    var awaitingPermission by remember { mutableStateOf(false) }
 
     var textAnswersCount by remember { mutableIntStateOf(0) }
     var voiceAnswersCount by remember { mutableIntStateOf(0) }
 
-    var showFrequencyDialog by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showDeleteTextDialog by remember { mutableStateOf(false) }
     var showDeleteVoiceDialog by remember { mutableStateOf(false) }
 
     val currentTheme by themePrefs.themeFlow.collectAsState(initial = "system")
 
-    val checkNotificationStatus = {
-        notificationsPermissionGranted =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-            } else true
+    val currentNotificationsEnabled by rememberUpdatedState(notificationsEnabled)
+    val currentFrequency by rememberUpdatedState(reminderFrequency)
+    val currentHour by rememberUpdatedState(reminderHour)
+    val currentMinute by rememberUpdatedState(reminderMinute)
 
-        val notificationManager =
-            context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        channelEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = notificationManager.getNotificationChannel("daily_question")
-            channel == null || channel.importance != android.app.NotificationManager.IMPORTANCE_NONE
-        } else true
+    fun refreshNotificationStatus(): NotificationStatus {
+        val status = readNotificationStatus(context)
+        notificationsPermissionGranted = status.permissionGranted
+        channelEnabled = status.channelEnabled
+        return status
+    }
+
+    fun applyNotificationsEnabled(enabled: Boolean) {
+        notificationsEnabled = enabled
+        scope.launch {
+            themePrefs.setNotificationsEnabled(enabled)
+            val status = readNotificationStatus(context)
+            notificationsPermissionGranted = status.permissionGranted
+            channelEnabled = status.channelEnabled
+            if (enabled && status.canShow) {
+                NotificationScheduler.schedule(
+                    context,
+                    currentFrequency,
+                    currentHour,
+                    currentMinute
+                )
+            } else {
+                NotificationScheduler.cancelDailyQuestion(context)
+            }
+        }
+    }
+
+    fun rescheduleIfPossible() {
+        scope.launch {
+            val status = readNotificationStatus(context)
+            notificationsPermissionGranted = status.permissionGranted
+            channelEnabled = status.channelEnabled
+            if (currentNotificationsEnabled && status.canShow) {
+                NotificationScheduler.schedule(
+                    context,
+                    currentFrequency,
+                    currentHour,
+                    currentMinute
+                )
+            }
+        }
+    }
+
+    fun openNotificationSettings() {
+        runCatching {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = android.net.Uri.parse("package:${context.packageName}")
+                }
+            }
+            context.startActivity(intent)
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        awaitingPermission = false
+        val status = refreshNotificationStatus()
+        if (status.canShow) {
+            applyNotificationsEnabled(true)
+        } else {
+            applyNotificationsEnabled(false)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -153,14 +244,31 @@ fun SettingsScreen(onBack: () -> Unit) {
         textAnswersCount = allAnswers.count { it.answerText.isNotBlank() }
         voiceAnswersCount = allAnswers.count { !it.voicePath.isNullOrBlank() }
 
-        checkNotificationStatus()
+        val status = refreshNotificationStatus()
+        if (notificationsEnabled && !status.canShow) {
+            applyNotificationsEnabled(false)
+        }
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                checkNotificationStatus()
+                val status = refreshNotificationStatus()
+                when {
+                    awaitingPermission && status.canShow -> {
+                        awaitingPermission = false
+                        applyNotificationsEnabled(true)
+                    }
+                    currentNotificationsEnabled && !status.canShow -> {
+                        awaitingPermission = false
+                        applyNotificationsEnabled(false)
+                    }
+                    currentNotificationsEnabled && status.canShow -> {
+                        rescheduleIfPossible()
+                    }
+                    else -> Unit
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -287,18 +395,27 @@ fun SettingsScreen(onBack: () -> Unit) {
                             subtitle = "Тихое напоминание о новом вопросе",
                             checked = notificationsEnabled,
                             onCheckedChange = { isEnabled ->
-                                notificationsEnabled = isEnabled
-                                scope.launch {
-                                    themePrefs.setNotificationsEnabled(isEnabled)
-                                    if (isEnabled) {
-                                        NotificationScheduler.schedule(
-                                            context,
-                                            reminderFrequency,
-                                            reminderHour,
-                                            reminderMinute
-                                        )
-                                    } else {
-                                        NotificationScheduler.cancelDailyQuestion(context)
+                                if (!isEnabled) {
+                                    awaitingPermission = false
+                                    applyNotificationsEnabled(false)
+                                } else {
+                                    notificationsEnabled = true
+                                    val status = refreshNotificationStatus()
+                                    when {
+                                        status.canShow -> {
+                                            applyNotificationsEnabled(true)
+                                        }
+                                        !status.channelEnabled -> {
+                                            applyNotificationsEnabled(false)
+                                        }
+                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                !status.permissionGranted -> {
+                                            awaitingPermission = true
+                                            permissionLauncher.launch(
+                                                Manifest.permission.POST_NOTIFICATIONS
+                                            )
+                                        }
+                                        else -> applyNotificationsEnabled(true)
                                     }
                                 }
                             }
@@ -306,7 +423,9 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                         if (notificationsEnabled) {
                             Spacer(Modifier.height(12.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                            )
                             Spacer(Modifier.height(12.dp))
 
                             Column(modifier = Modifier.padding(vertical = 8.dp)) {
@@ -333,21 +452,35 @@ fun SettingsScreen(onBack: () -> Unit) {
                                                 reminderFrequency = key
                                                 scope.launch {
                                                     themePrefs.setReminderFrequency(key)
-                                                    NotificationScheduler.schedule(
-                                                        context,
-                                                        key,
-                                                        reminderHour,
-                                                        reminderMinute
-                                                    )
+                                                    if (currentNotificationsEnabled) {
+                                                        val s = readNotificationStatus(context)
+                                                        notificationsPermissionGranted =
+                                                            s.permissionGranted
+                                                        channelEnabled = s.channelEnabled
+                                                        if (s.canShow) {
+                                                            NotificationScheduler.schedule(
+                                                                context,
+                                                                key,
+                                                                currentHour,
+                                                                currentMinute
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .heightIn(min = 44.dp), // Увеличено с 36dp
+                                                .heightIn(min = 44.dp),
                                             shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
-                                                contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
+                                                containerColor = if (isSelected)
+                                                    MaterialTheme.colorScheme.primary
+                                                else
+                                                    MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = if (isSelected)
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                else
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
                                             ),
                                             contentPadding = PaddingValues(0.dp)
                                         ) {
@@ -366,7 +499,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 48.dp) // Явная минимальная высота
+                                    .heightIn(min = 48.dp)
                                     .clickable { showTimePicker = true }
                                     .padding(vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -393,79 +526,61 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     )
                                 }
                             }
+                        }
 
 
-                            if (!notificationsPermissionGranted || !channelEnabled) {
-                                Spacer(Modifier.height(12.dp))
-                                Card(
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(
-                                            alpha = 0.5f
+                        if (!canShowNotifications) {
+                            Spacer(Modifier.height(12.dp))
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                                        .copy(alpha = 0.5f)
+                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = androidx.compose.material.icons.Icons.Default.NotificationsOff,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
-                                    ),
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(16.dp)) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Уведомления сейчас выключены",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = "Чтобы не пропустить вопрос, их нужно включить в настройках",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Box(modifier = Modifier.minimumInteractiveComponentSize()) {
+                                        TextButton(
+                                            onClick = {
+                                                awaitingPermission = true
+                                                openNotificationSettings()
+                                            },
+                                            contentPadding = PaddingValues(vertical = 4.dp)
                                         ) {
+                                            Text(
+                                                text = "В настройки",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Spacer(Modifier.width(4.dp))
                                             Icon(
-                                                imageVector = androidx.compose.material.icons.Icons.Default.NotificationsOff,
+                                                imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowRight,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(16.dp),
-                                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                text = "Уведомления сейчас выключены",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                                            )
-                                        }
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = "Чтобы не пропустить вопрос, их нужно включить в настройках",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Spacer(Modifier.height(4.dp))
-                                        Box(modifier = Modifier.minimumInteractiveComponentSize()) {
-                                            TextButton(
-                                                onClick = {
-                                                    val intent =
-                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                                                putExtra(
-                                                                    Settings.EXTRA_APP_PACKAGE,
-                                                                    context.packageName
-                                                                )
-                                                            }
-                                                        } else {
-                                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                                                data =
-                                                                    android.net.Uri.parse("package:${context.packageName}")
-                                                            }
-                                                        }
-                                                    context.startActivity(intent)
-                                                },
-                                                contentPadding = PaddingValues(
-                                                    vertical = 4.dp
-                                                )
-                                            ) {
-                                                Text(
-                                                    text = "В настройки",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                                Spacer(Modifier.width(4.dp))
-                                                Icon(
-                                                    imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowRight,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp),
-                                                    tint = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
                                         }
                                     }
                                 }
@@ -500,10 +615,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            // Убран size(40.dp), чтобы IconButton использовал стандартные 48dp
-                            IconButton(
-                                onClick = { showDeleteTextDialog = true },
-                            ) {
+                            IconButton(onClick = { showDeleteTextDialog = true }) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_trash),
                                     contentDescription = "Удалить текстовые мысли",
@@ -513,7 +625,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
 
                         Spacer(Modifier.height(12.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                        )
                         Spacer(Modifier.height(12.dp))
 
                         Row(
@@ -538,9 +652,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(
-                                onClick = { showDeleteVoiceDialog = true },
-                            ) {
+                            IconButton(onClick = { showDeleteVoiceDialog = true }) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_trash),
                                     contentDescription = "Удалить голосовые мысли",
@@ -553,7 +665,6 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                 Spacer(Modifier.height(24.dp))
             }
-
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
             Footer {
@@ -571,53 +682,6 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
-
-    if (showFrequencyDialog) {
-        AlertDialog(
-            onDismissRequest = { showFrequencyDialog = false },
-            title = { Text("Выбери свой ритм") },
-            text = {
-                Column {
-                    listOf(
-                        "daily" to "Каждый день",
-                        "weekdays" to "По будням",
-                        "weekends" to "По выходным"
-                    ).forEach { (key, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clickable {
-                                    reminderFrequency = key
-                                    showFrequencyDialog = false
-                                    scope.launch {
-                                        themePrefs.setReminderFrequency(key)
-                                        NotificationScheduler.schedule(
-                                            context, reminderFrequency, reminderHour, reminderMinute
-                                        )
-                                    }
-                                }
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = reminderFrequency == key,
-                                onClick = null
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(label)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFrequencyDialog = false }) {
-                    Text("Закрыть")
-                }
-            }
-        )
-    }
-
     if (showTimePicker) {
         CustomTimePickerDialog(
             initialHour = reminderHour,
@@ -629,12 +693,19 @@ fun SettingsScreen(onBack: () -> Unit) {
                 showTimePicker = false
                 scope.launch {
                     themePrefs.setReminderTime(reminderHour, reminderMinute)
-                    NotificationScheduler.schedule(
-                        context,
-                        reminderFrequency,
-                        reminderHour,
-                        reminderMinute
-                    )
+                    if (currentNotificationsEnabled) {
+                        val s = readNotificationStatus(context)
+                        notificationsPermissionGranted = s.permissionGranted
+                        channelEnabled = s.channelEnabled
+                        if (s.canShow) {
+                            NotificationScheduler.schedule(
+                                context,
+                                currentFrequency,
+                                h,
+                                m
+                            )
+                        }
+                    }
                 }
             }
         )
@@ -683,12 +754,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                         )
                     }
 
-
                     Button(
                         onClick = {
                             scope.launch {
                                 player.stop()
-                                val textAnswers = db.answerDao().getAllOnce().filter { it.answerText.isNotBlank() }
+                                val textAnswers = db.answerDao().getAllOnce()
+                                    .filter { it.answerText.isNotBlank() }
                                 textAnswers.forEach { answer ->
                                     answer.voicePath?.let { path ->
                                         runCatching { File(path).delete() }
@@ -719,7 +790,6 @@ fun SettingsScreen(onBack: () -> Unit) {
             dismissButton = {}
         )
     }
-
 
     if (showDeleteVoiceDialog) {
         AlertDialog(
@@ -824,15 +894,6 @@ private fun pluralizeVoices(count: Int): String {
     }
 }
 
-private fun getFrequencyLabel(frequency: String): String {
-    return when (frequency) {
-        "daily" -> "Каждый день"
-        "weekdays" -> "По будням"
-        "weekends" -> "По выходным"
-        else -> "Каждый день"
-    }
-}
-
 private fun formatTime(hour: Int, minute: Int): String {
     return String.format("%02d:%02d", hour, minute)
 }
@@ -877,7 +938,6 @@ private fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
 ) {
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -911,35 +971,6 @@ private fun SettingsSwitchRow(
 }
 
 @Composable
-private fun SettingsValueRow(
-    label: String,
-    value: String,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
-}
-
-@Composable
 private fun ThemeButton(
     label: String,
     value: String,
@@ -950,7 +981,7 @@ private fun ThemeButton(
     val isSelected = value == currentTheme
     Button(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 44.dp), // Увеличено с 40dp
+        modifier = modifier.heightIn(min = 44.dp),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (isSelected) MaterialTheme.colorScheme.primary
