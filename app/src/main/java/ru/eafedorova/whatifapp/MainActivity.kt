@@ -1,6 +1,7 @@
 package ru.eafedorova.whatifapp
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -30,6 +32,11 @@ import ru.eafedorova.whatifapp.presentation.ui.theme.WhatIfAppTheme
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        private const val DAILY_QUESTION_NOTIFICATION_ID = 1
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
 
@@ -46,8 +53,12 @@ class MainActivity : ComponentActivity() {
             val frequency = themePrefs.getReminderFrequency()
             val enabled = themePrefs.getNotificationsEnabled()
 
-            if (enabled) {
+            val currentHash = "$frequency:$hour:$minute"
+            val savedHash = themePrefs.getScheduleHash()
+
+            if (enabled && currentHash != savedHash) {
                 NotificationScheduler.schedule(this@MainActivity, frequency, hour, minute)
+                themePrefs.setScheduleHash(currentHash)
             }
         }
 
@@ -97,5 +108,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        dismissQuestionNotification()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        dismissQuestionNotification()
+    }
+
+    private fun dismissQuestionNotification() {
+        NotificationScheduler.dismissNotification(this)
     }
 }

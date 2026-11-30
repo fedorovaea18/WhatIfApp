@@ -1,8 +1,10 @@
 package ru.eafedorova.whatifapp.notifications
 
 import android.content.Context
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
+import android.util.Log
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -10,8 +12,11 @@ import java.util.concurrent.TimeUnit
 object NotificationScheduler {
 
     private const val WORK_NAME = "daily_question"
+    private const val TAG = "NotificationScheduler"
 
-    fun schedule(context: Context, frequency: String, hour: Int, minute: Int) {
+    const val DAILY_QUESTION_NOTIFICATION_ID = 1
+
+    fun scheduleNext(context: Context, frequency: String, hour: Int, minute: Int) {
         val now = Calendar.getInstance()
         val target = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)
@@ -19,49 +24,63 @@ object NotificationScheduler {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
 
-            if (before(now)) {
+            if (timeInMillis <= now.timeInMillis) {
                 add(Calendar.DAY_OF_MONTH, 1)
             }
 
             when (frequency) {
                 "weekdays" -> {
-                    while (get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY || get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY) {
+                    while (get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY ||
+                        get(Calendar.DAY_OF_WEEK) == Calendar.SUNDAY
+                    ) {
                         add(Calendar.DAY_OF_MONTH, 1)
                     }
                 }
                 "weekends" -> {
-                    while (get(Calendar.DAY_OF_WEEK) != Calendar.SATURDAY && get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) {
+                    while (get(Calendar.DAY_OF_WEEK) != Calendar.SATURDAY &&
+                        get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY
+                    ) {
                         add(Calendar.DAY_OF_MONTH, 1)
                     }
                 }
             }
         }
 
-        val delay = target.timeInMillis - now.timeInMillis
+        val delay = (target.timeInMillis - now.timeInMillis).coerceAtLeast(0L)
 
-        val repeatInterval = when (frequency) {
-            "weekdays" -> 1L
-            "weekly" -> 7L
-            else -> 1L
-        }
+        Log.d(TAG, "scheduleNext(): freq=$frequency, hour=$hour, minute=$minute")
+        Log.d(TAG, "now=${now.time}, target=${target.time}, delayMs=$delay")
 
-        val requestBuilder = PeriodicWorkRequestBuilder<DailyQuestionWorker>(
-            repeatInterval, TimeUnit.DAYS
-        ).setInitialDelay(delay, TimeUnit.MILLISECONDS)
-
-        val data = androidx.work.Data.Builder()
+        val data = Data.Builder()
             .putString("frequency", frequency)
+            .putInt("hour", hour)
+            .putInt("minute", minute)
             .build()
-        requestBuilder.setInputData(data)
 
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            requestBuilder.build()
-        )
+        val request = OneTimeWorkRequestBuilder<DailyQuestionWorker>()
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .setInputData(data)
+            .build()
+
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+
+        Log.d(TAG, "enqueueUniqueWork(REPLACE) done")
+    }
+
+    fun schedule(context: Context, frequency: String, hour: Int, minute: Int) {
+        scheduleNext(context, frequency, hour, minute)
     }
 
     fun cancelDailyQuestion(context: Context) {
+        Log.d(TAG, "cancelDailyQuestion() called")
         WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+        dismissNotification(context)
+    }
+
+    fun dismissNotification(context: Context) {
+        androidx.core.app.NotificationManagerCompat.from(context)
+            .cancel(DAILY_QUESTION_NOTIFICATION_ID)
+        Log.d(TAG, "notification id=$DAILY_QUESTION_NOTIFICATION_ID cancelled")
     }
 }

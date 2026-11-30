@@ -22,6 +22,8 @@ class ThemePreferences(private val context: Context) {
 
         private val NOTIFICATIONS_ENABLED_KEY = booleanPreferencesKey("notifications_enabled")
         private val VIBRATION_ENABLED_KEY = booleanPreferencesKey("vibration_enabled")
+
+        private val SCHEDULE_HASH_KEY = stringPreferencesKey("schedule_hash")
     }
 
     val themeFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -81,23 +83,34 @@ class ThemePreferences(private val context: Context) {
             prefs[VIBRATION_ENABLED_KEY] = enabled
         }
     }
-    val reminderFrequencyFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[FREQUENCY_KEY] ?: "daily"
+
+    suspend fun getScheduleHash(): String? {
+        return context.dataStore.data.first()[SCHEDULE_HASH_KEY]
     }
 
-    val reminderHourFlow: Flow<Int> = context.dataStore.data.map { prefs ->
-        prefs[HOUR_KEY] ?: 19
-    }
+    suspend fun setScheduleHash(hash: String) {
+        context.dataStore.edit { prefs ->
+            prefs[SCHEDULE_HASH_KEY] = hash
+        }
 
-    val reminderMinuteFlow: Flow<Int> = context.dataStore.data.map { prefs ->
-        prefs[MINUTE_KEY] ?: 0
-    }
+        val reminderFrequencyFlow: Flow<String> = context.dataStore.data.map { prefs ->
+            prefs[FREQUENCY_KEY] ?: "daily"
+        }
 
-    val notificationsEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[NOTIFICATIONS_ENABLED_KEY] ?: false
-    }
+        val reminderHourFlow: Flow<Int> = context.dataStore.data.map { prefs ->
+            prefs[HOUR_KEY] ?: 19
+        }
 
-    val vibrationEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[VIBRATION_ENABLED_KEY] ?: true
+        val reminderMinuteFlow: Flow<Int> = context.dataStore.data.map { prefs ->
+            prefs[MINUTE_KEY] ?: 0
+        }
+
+        val notificationsEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+            prefs[NOTIFICATIONS_ENABLED_KEY] ?: false
+        }
+
+        val vibrationEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+            prefs[VIBRATION_ENABLED_KEY] ?: true
+        }
     }
 }
