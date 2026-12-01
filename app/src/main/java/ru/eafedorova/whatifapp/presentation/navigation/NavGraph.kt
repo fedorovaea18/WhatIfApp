@@ -1,5 +1,7 @@
 package ru.eafedorova.whatifapp.presentation.navigation
 
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,6 +15,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import ru.eafedorova.whatifapp.data.AppDatabase
 import ru.eafedorova.whatifapp.data.Question
+import ru.eafedorova.whatifapp.presentation.screens.AchievementsScreen
 import ru.eafedorova.whatifapp.presentation.screens.AnswerScreen
 import ru.eafedorova.whatifapp.presentation.screens.HistoryScreen
 import ru.eafedorova.whatifapp.presentation.screens.HomeScreen
@@ -28,8 +31,10 @@ sealed class Screen(val route: String) {
     object History : Screen("history")
     object Stats : Screen("stats")
     object Settings : Screen("settings")
+    object Achievements : Screen("achievements")
 }
 
+@RequiresApi(Build.VERSION_CODES.R)
 @Composable
 fun NavGraph(navController: NavHostController = rememberNavController()) {
     val context = LocalContext.current
@@ -71,7 +76,6 @@ fun NavGraph(navController: NavHostController = rememberNavController()) {
                     question = currentQuestion,
                     onBack = { navController.popBackStack() },
                     onStatsClick = { navController.navigate(Screen.Stats.route) },
-
                     onSaveSuccess = {
                         navController.navigate(Screen.History.route) {
                             popUpTo(Screen.Home.route) { inclusive = false }
@@ -90,11 +94,20 @@ fun NavGraph(navController: NavHostController = rememberNavController()) {
         }
 
         composable(Screen.Stats.route) {
-            StatsScreen(onBack = { navController.popBackStack() })
+            StatsScreen(
+                onBack = { navController.popBackStack() },
+                onAchievementsClick = { navController.navigate(Screen.Achievements.route) }
+            )
         }
 
         composable(Screen.Settings.route) {
             SettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.Achievements.route) {
+            AchievementsScreen(
+                onBack = { navController.popBackStack() }
+            )
         }
     }
 }

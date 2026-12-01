@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -57,7 +58,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatsScreen(onBack: () -> Unit) {
+fun StatsScreen(onBack: () -> Unit, onAchievementsClick: () -> Unit) {
     val context = LocalContext.current
     val repository = remember { StatsRepository.create(context) }
 
@@ -79,29 +80,58 @@ fun StatsScreen(onBack: () -> Unit) {
         loading = false
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "ЧТО ЕСЛИ?",
-                        style = MaterialTheme.typography.labelCapsSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_back),
-                            contentDescription = "Назад"
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            "ЧТО ЕСЛИ?",
+                            style = MaterialTheme.typography.labelCapsSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_back),
+                                contentDescription = "Назад"
+                            )
+                        }
+                    },
+                    actions = {
+                        Surface(
+                            onClick = onAchievementsClick,
+                            modifier = Modifier
+                                .padding(end = 16.dp)
+                                .width(116.dp)
+                                .height(44.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_stats),
+                                    contentDescription = "Достижения",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "Достижения",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
                 )
-            )
-        },
+            },
         containerColor = MaterialTheme.colorScheme.surface
     ) { padding ->
         if (loading) {
@@ -427,12 +457,10 @@ private fun getDaysWord(count: Int): String {
     }
 }
 
-@Preview(showBackground = true)
-@Composable
-fun StatsScreenPreview() {
-    WhatIfAppTheme {
-        StatsScreen(
-            onBack = {}
-        )
-    }
-}
+//@Preview(showBackground = true)
+//@Composable
+//fun StatsScreenPreview() {
+//    WhatIfAppTheme {
+//        StatsScreen {}
+//    }
+//}
