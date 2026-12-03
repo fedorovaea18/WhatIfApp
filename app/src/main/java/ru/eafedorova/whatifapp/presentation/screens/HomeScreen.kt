@@ -2,7 +2,6 @@ package ru.eafedorova.whatifapp.presentation.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,9 +56,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import ru.eafedorova.whatifapp.R
+import ru.eafedorova.whatifapp.data.AppDatabase
 import ru.eafedorova.whatifapp.data.Question
 import ru.eafedorova.whatifapp.data.QuestionRepository
+import ru.eafedorova.whatifapp.data.StatsRepository
+import ru.eafedorova.whatifapp.data.ThemePreferences
 import ru.eafedorova.whatifapp.data.categories
+import ru.eafedorova.whatifapp.presentation.components.AchievementSnackbar
 import ru.eafedorova.whatifapp.presentation.components.Footer
 import ru.eafedorova.whatifapp.presentation.components.FooterSingleLine
 import ru.eafedorova.whatifapp.presentation.ui.theme.WhatIfAppTheme
@@ -75,6 +79,10 @@ fun HomeScreen(
     val context = LocalContext.current
     val repository = remember { QuestionRepository.create(context) }
     val scope = rememberCoroutineScope()
+    val statsRepository = remember { StatsRepository.create(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val themePrefs = remember { ThemePreferences(context) }
+    val db = remember { AppDatabase.getInstance(context) }
 
     val viewModel: HomeViewModel = viewModel(
         factory = object : androidx.lifecycle.ViewModelProvider.Factory {
@@ -96,10 +104,28 @@ fun HomeScreen(
         question = repository.randomQuestion(selectedCategories)
         loading = false
         viewModel.refreshProgress()
+
+        val streak = statsRepository.streak()
+
+        val allAchievements = listOf(
+            Triple("streak_3", "Новая победа: Три шага", streak >= 3),
+            Triple("streak_7", "Новая победа: Тихая неделя", streak >= 7),
+        )
+
+        val shownAchievements = themePrefs.getShownAchievements()
+
+        for ((id, message, isUnlocked) in allAchievements) {
+            if (isUnlocked && id !in shownAchievements) {
+                snackbarHostState.showSnackbar(message)
+                themePrefs.markAchievementShown(id)
+                break
+            }
+        }
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = MaterialTheme.colorScheme.surface,
+        snackbarHost = { AchievementSnackbar(snackbarHostState) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -114,7 +140,6 @@ fun HomeScreen(
                     .padding(horizontal = 24.dp)
             ) {
                 Spacer(Modifier.height(16.dp))
-
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

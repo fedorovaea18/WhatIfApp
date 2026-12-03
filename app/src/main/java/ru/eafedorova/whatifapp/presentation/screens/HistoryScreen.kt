@@ -36,6 +36,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -68,10 +70,13 @@ import ru.eafedorova.whatifapp.R
 import ru.eafedorova.whatifapp.audio.VoicePlayer
 import ru.eafedorova.whatifapp.data.Answer
 import ru.eafedorova.whatifapp.data.AppDatabase
+import ru.eafedorova.whatifapp.data.StatsRepository
 import ru.eafedorova.whatifapp.data.ThemePreferences
 import ru.eafedorova.whatifapp.data.categories
+import ru.eafedorova.whatifapp.presentation.components.AchievementSnackbar
 import ru.eafedorova.whatifapp.presentation.components.Footer
 import ru.eafedorova.whatifapp.presentation.components.FooterSingleLine
+import ru.eafedorova.whatifapp.presentation.components.showNewAchievements
 import ru.eafedorova.whatifapp.presentation.ui.theme.WhatIfAppTheme
 import ru.eafedorova.whatifapp.presentation.ui.theme.customColors
 import ru.eafedorova.whatifapp.presentation.ui.theme.labelCapsSmall
@@ -103,8 +108,25 @@ fun HistoryScreen(
 
     val listState = rememberLazyListState()
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val statsRepository = remember { StatsRepository.create(context) }
+
     LaunchedEffect(Unit) {
         vibrationEnabled = themePrefs.getVibrationEnabled()
+
+        val total = statsRepository.totalAnswers()
+
+        val voiceAnswers = db.answerDao().getAllOnce().count { !it.voicePath.isNullOrBlank() }
+
+
+        val allAchievements = listOf(
+            Triple("first_step", "Новая победа: Тихий старт", total >= 1),
+            Triple("chapter_10", "Новая победа: Первая глава", total >= 10),
+            Triple("volume_50", "Новая победа: Том", total >= 50),
+            Triple("voice_1", "Новая победа: Сказано вслух", voiceAnswers >= 1)
+        )
+
+        showNewAchievements(snackbarHostState, themePrefs, allAchievements)
     }
 
     Scaffold(
@@ -162,6 +184,7 @@ fun HistoryScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
         },
+        snackbarHost = { AchievementSnackbar(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.surface
     ) { padding ->
         Column(

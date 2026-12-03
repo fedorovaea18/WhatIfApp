@@ -24,6 +24,8 @@ class ThemePreferences(private val context: Context) {
         private val VIBRATION_ENABLED_KEY = booleanPreferencesKey("vibration_enabled")
 
         private val SCHEDULE_HASH_KEY = stringPreferencesKey("schedule_hash")
+
+        val SHOWN_ACHIEVEMENTS_KEY = stringPreferencesKey("shown_achievements")
     }
 
     val themeFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -111,6 +113,20 @@ class ThemePreferences(private val context: Context) {
 
         val vibrationEnabledFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
             prefs[VIBRATION_ENABLED_KEY] ?: true
+        }
+    }
+
+    suspend fun getShownAchievements(): Set<String> {
+        val stringSet = context.dataStore.data.first()[SHOWN_ACHIEVEMENTS_KEY] ?: ""
+        return if (stringSet.isEmpty()) emptySet() else stringSet.split(",").toSet()
+    }
+
+    suspend fun markAchievementShown(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[SHOWN_ACHIEVEMENTS_KEY] ?: ""
+            val set = if (current.isEmpty()) mutableSetOf() else current.split(",").toMutableSet()
+            set.add(id)
+            prefs[SHOWN_ACHIEVEMENTS_KEY] = set.joinToString(",")
         }
     }
 }
