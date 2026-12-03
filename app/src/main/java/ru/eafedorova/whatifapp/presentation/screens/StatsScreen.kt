@@ -115,7 +115,7 @@ fun StatsScreen(onBack: () -> Unit, onAchievementsClick: () -> Unit) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_stats),
+                                    painter = painterResource(id = R.drawable.ic_achiev),
                                     contentDescription = "Достижения",
                                     modifier = Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.primary
