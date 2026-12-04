@@ -288,7 +288,7 @@ fun StatsScreen(onBack: () -> Unit, onAchievementsClick: () -> Unit) {
                         }
                     }
 
-                    Spacer(Modifier.height(32.dp))
+                    Spacer(Modifier.height(16.dp))
 
                     Card(
                         modifier = Modifier.fillMaxWidth(),
