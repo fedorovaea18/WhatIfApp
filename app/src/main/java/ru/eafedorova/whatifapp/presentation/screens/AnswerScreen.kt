@@ -46,6 +46,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,6 +80,7 @@ import ru.eafedorova.whatifapp.data.Question
 import ru.eafedorova.whatifapp.data.QuestionRepository
 import ru.eafedorova.whatifapp.data.ThemePreferences
 import ru.eafedorova.whatifapp.data.categories
+import ru.eafedorova.whatifapp.presentation.components.SimpleSnackbar
 import ru.eafedorova.whatifapp.presentation.ui.theme.customColors
 import ru.eafedorova.whatifapp.presentation.ui.theme.labelCapsSmall
 import java.io.File
@@ -116,7 +119,9 @@ fun AnswerScreen(
     val isFocused by interactionSource.collectIsFocusedAsState()
 
     var recordingTime by remember { mutableIntStateOf(0) }
-    var amplitude by remember { mutableStateOf(List(24) { 0f }) } // Убедимся, что размер 24
+    var amplitude by remember { mutableStateOf(List(24) { 0f }) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
         vibrationEnabled = themePrefs.getVibrationEnabled()
@@ -274,6 +279,7 @@ fun AnswerScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
         },
+        snackbarHost = { SimpleSnackbar(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.surface
     ) { padding ->
         Column(
@@ -478,7 +484,6 @@ fun AnswerScreen(
 
                             Spacer(Modifier.height(32.dp))
 
-                            // Таймер (показываем, если не завершено)
                             if (voiceFile == null) {
                                 Text(
                                     text = String.format(
@@ -498,18 +503,17 @@ fun AnswerScreen(
 
                                 Spacer(Modifier.height(32.dp))
 
-                                // ИСПРАВЛЕННАЯ ВИЗУАЛИЗАЦИЯ ВОЛНЫ
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(64.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp), // Фиксированный отступ
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     amplitude.forEach { amp ->
                                         Box(
                                             modifier = Modifier
-                                                .weight(1f) // Черточки делят ширину поровну
+                                                .weight(1f)
                                                 .fillMaxHeight(if (isRecording && !isPaused) amp else 0.1f)
                                                 .clip(RoundedCornerShape(3.dp))
                                                 .background(
@@ -622,7 +626,6 @@ fun AnswerScreen(
                                 }
                             }
 
-                            // Добавляем отступ снизу, чтобы кнопки не прилипали к краю
                             Spacer(Modifier.height(16.dp))
                         }
                     }
@@ -795,11 +798,15 @@ fun AnswerScreen(
                             )
 
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            Toast.makeText(context, "Твоя мысль сохранена", Toast.LENGTH_SHORT)
-                                .show()
-
-                            delay(1000)
-                            onSaveSuccess()
+                            scope.launch {
+                                val job = launch {
+                                    snackbarHostState.showSnackbar("Твоя мысль сохранена")
+                                }
+                                delay(2000)
+                                job.cancel()
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                onSaveSuccess()
+                            }
                         }
                     },
                     enabled = (text.isNotBlank() || voiceFile != null) && !isRecording && !isSaving,
