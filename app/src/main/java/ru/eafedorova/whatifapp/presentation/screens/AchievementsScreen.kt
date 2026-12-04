@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -20,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import ru.eafedorova.whatifapp.R
 import ru.eafedorova.whatifapp.data.AppDatabase
 import ru.eafedorova.whatifapp.data.StatsRepository
+import ru.eafedorova.whatifapp.data.ThemePreferences
 import ru.eafedorova.whatifapp.presentation.ui.theme.labelCapsSmall
 import kotlin.math.min
 
@@ -39,6 +39,7 @@ fun AchievementsScreen(onBack: () -> Unit ) {
     val context = LocalContext.current
     val repository = remember { StatsRepository.create(context) }
     val db = remember { AppDatabase.getInstance(context) }
+    val themePrefs = remember { ThemePreferences(context) }
 
     var achievements by remember { mutableStateOf<List<Achievement>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -48,7 +49,16 @@ fun AchievementsScreen(onBack: () -> Unit ) {
         val streak = repository.streak()
         val voiceAnswers = db.answerDao().getAllOnce().count { !it.voicePath.isNullOrBlank() }
 
-        android.util.Log.d("ACHIEVEMENTS_DEBUG", "totalAnswers=$totalAnswers, streak=$streak, voiceAnswers=$voiceAnswers")
+        val unlocked = themePrefs.getUnlockedAchievements().toMutableSet()
+
+        if (totalAnswers >= 1) unlocked.add("first_step")
+        if (totalAnswers >= 10) unlocked.add("chapter_10")
+        if (totalAnswers >= 50) unlocked.add("volume_50")
+        if (streak >= 3) unlocked.add("streak_3")
+        if (streak >= 7) unlocked.add("streak_7")
+        if (voiceAnswers >= 1) unlocked.add("voice_1")
+
+        unlocked.forEach { themePrefs.markAchievementUnlocked(it) }
 
         val list = listOf(
             Achievement(
@@ -56,8 +66,8 @@ fun AchievementsScreen(onBack: () -> Unit ) {
                 title = "Тихий старт",
                 description = "Напиши или скажи свою первую мысль",
                 iconRes = R.drawable.ic_ach_start,
-                isUnlocked = totalAnswers >= 1,
-                progress = min(totalAnswers, 1),
+                isUnlocked = "first_step" in unlocked,
+                progress = if ("first_step" in unlocked) 1 else min(totalAnswers, 1),
                 target = 1
             ),
             Achievement(
@@ -65,8 +75,8 @@ fun AchievementsScreen(onBack: () -> Unit ) {
                 title = "Первая глава",
                 description = "Сохрани 10 мыслей в дневнике",
                 iconRes = R.drawable.ic_ach_chapter,
-                isUnlocked = totalAnswers >= 10,
-                progress = min(totalAnswers, 10),
+                isUnlocked = "chapter_10" in unlocked,
+                progress = if ("chapter_10" in unlocked) 10 else min(totalAnswers, 10),
                 target = 10
             ),
             Achievement(
@@ -74,8 +84,8 @@ fun AchievementsScreen(onBack: () -> Unit ) {
                 title = "Том",
                 description = "Ответь на 50 вопросов",
                 iconRes = R.drawable.ic_ach_volume,
-                isUnlocked = totalAnswers >= 50,
-                progress = min(totalAnswers, 50),
+                isUnlocked = "volume_50" in unlocked,
+                progress = if ("volume_50" in unlocked) 50 else min(totalAnswers, 50),
                 target = 50
             ),
             Achievement(
@@ -83,8 +93,8 @@ fun AchievementsScreen(onBack: () -> Unit ) {
                 title = "Три шага",
                 description = "Заходи и отвечай 3 дня подряд",
                 iconRes = R.drawable.ic_ach_steps,
-                isUnlocked = streak >= 3,
-                progress = min(streak, 3),
+                isUnlocked = "streak_3" in unlocked,
+                progress = if ("streak_3" in unlocked) 3 else min(streak, 3),
                 target = 3
             ),
             Achievement(
@@ -92,8 +102,8 @@ fun AchievementsScreen(onBack: () -> Unit ) {
                 title = "Тихая неделя",
                 description = "7 дней подряд с собой",
                 iconRes = R.drawable.ic_ach_week,
-                isUnlocked = streak >= 7,
-                progress = min(streak, 7),
+                isUnlocked = "streak_7" in unlocked,
+                progress = if ("streak_7" in unlocked) 7 else min(streak, 7),
                 target = 7
             ),
             Achievement(
@@ -101,8 +111,8 @@ fun AchievementsScreen(onBack: () -> Unit ) {
                 title = "Сказано вслух",
                 description = "Запиши свой первый голосовой ответ",
                 iconRes = R.drawable.ic_ach_voice,
-                isUnlocked = voiceAnswers >= 1,
-                progress = min(voiceAnswers, 1),
+                isUnlocked = "voice_1" in unlocked,
+                progress = if ("voice_1" in unlocked) 1 else min(voiceAnswers, 1),
                 target = 1
             )
         )

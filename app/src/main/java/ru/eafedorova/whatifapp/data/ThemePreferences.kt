@@ -26,6 +26,7 @@ class ThemePreferences(private val context: Context) {
         private val SCHEDULE_HASH_KEY = stringPreferencesKey("schedule_hash")
 
         val SHOWN_ACHIEVEMENTS_KEY = stringPreferencesKey("shown_achievements")
+        val UNLOCKED_ACHIEVEMENTS_KEY = stringPreferencesKey("unlocked_achievements")
     }
 
     val themeFlow: Flow<String> = context.dataStore.data.map { prefs ->
@@ -129,4 +130,19 @@ class ThemePreferences(private val context: Context) {
             prefs[SHOWN_ACHIEVEMENTS_KEY] = set.joinToString(",")
         }
     }
+
+    suspend fun getUnlockedAchievements(): Set<String> {
+        val stringSet = context.dataStore.data.first()[UNLOCKED_ACHIEVEMENTS_KEY] ?: ""
+        return if (stringSet.isEmpty()) emptySet() else stringSet.split(",").toSet()
+    }
+
+    suspend fun markAchievementUnlocked(id: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[UNLOCKED_ACHIEVEMENTS_KEY] ?: ""
+            val set = if (current.isEmpty()) mutableSetOf() else current.split(",").toMutableSet()
+            set.add(id)
+            prefs[UNLOCKED_ACHIEVEMENTS_KEY] = set.joinToString(",")
+        }
+    }
+
 }
