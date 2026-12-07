@@ -4,7 +4,6 @@ import VoiceRecorder
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
@@ -44,9 +43,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -123,6 +121,10 @@ fun AnswerScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var snackbarIcon by remember { mutableStateOf<Painter?>(null) }
+    val micIcon = painterResource(id = R.drawable.ic_microphone)
+    val checkIcon = painterResource(id = R.drawable.ic_check)
+
     LaunchedEffect(Unit) {
         vibrationEnabled = themePrefs.getVibrationEnabled()
     }
@@ -135,7 +137,15 @@ fun AnswerScreen(
             isRecording = true
         } else {
             isPreparingToRecord = false
-            Toast.makeText(context, "Необходимо разрешение на микрофон", Toast.LENGTH_SHORT).show()
+            scope.launch {
+                snackbarIcon = micIcon
+                val job = launch {
+                    snackbarHostState.showSnackbar("Разреши запись и говори")
+                }
+                delay(3000)
+                job.cancel()
+                snackbarHostState.currentSnackbarData?.dismiss()
+            }
         }
     }
 
@@ -154,7 +164,15 @@ fun AnswerScreen(
                 recordingTime = 0
             } catch (e: Exception) {
                 e.printStackTrace()
-                Toast.makeText(context, "Ошибка записи: ${e.message}", Toast.LENGTH_LONG).show()
+                scope.launch {
+                    snackbarIcon = micIcon
+                    val job = launch {
+                        snackbarHostState.showSnackbar("Ошибка записи: ${e.message}")
+                    }
+                    delay(2000)
+                    job.cancel()
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                }
             }
         } else {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -279,7 +297,12 @@ fun AnswerScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
             )
         },
-        snackbarHost = { SimpleSnackbar(snackbarHostState) },
+        snackbarHost = {
+            SimpleSnackbar(
+                snackbarHostState = snackbarHostState,
+                icon = snackbarIcon
+            )
+        },
         containerColor = MaterialTheme.colorScheme.surface
     ) { padding ->
         Column(
@@ -799,6 +822,7 @@ fun AnswerScreen(
 
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             scope.launch {
+                                snackbarIcon = checkIcon
                                 val job = launch {
                                     snackbarHostState.showSnackbar("Твоя мысль сохранена")
                                 }
