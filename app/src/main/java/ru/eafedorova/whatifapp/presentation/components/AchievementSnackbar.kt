@@ -35,7 +35,7 @@ fun AchievementSnackbar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_achievements),
+                    painter = painterResource(id = R.drawable.ic_achiev),
                     contentDescription = null,
                     modifier = Modifier.size(24.dp),
                     tint = MaterialTheme.colorScheme.onPrimary
