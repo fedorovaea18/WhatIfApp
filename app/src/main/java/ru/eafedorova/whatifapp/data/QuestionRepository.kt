@@ -4,17 +4,20 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-class QuestionRepository(private val db: AppDatabase) {
+class QuestionRepository(
+    private val db: AppDatabase,
+    private val context: Context
+) {
 
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
-        val total = db.questionDao().count()
-        val allGeneral = db.questionDao().countGeneral() == total
+        val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val savedSeedVersion = prefs.getInt("seed_version", 0)
 
-        if (total == 0 || allGeneral) {
-            db.questionDao().deleteAll()
+        if (savedSeedVersion < SEED_VERSION) {
             db.questionDao().insertAll(
                 seedQuestions.map { Question(text = it.text, category = it.category) }
             )
+            prefs.edit().putInt("seed_version", SEED_VERSION).apply()
         }
     }
 
@@ -31,8 +34,13 @@ class QuestionRepository(private val db: AppDatabase) {
     }
 
     companion object {
+        private const val SEED_VERSION = 2
+
         fun create(context: Context): QuestionRepository {
-            return QuestionRepository(AppDatabase.getInstance(context))
+            return QuestionRepository(
+                AppDatabase.getInstance(context),
+                context.applicationContext
+            )
         }
     }
 }

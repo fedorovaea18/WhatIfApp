@@ -45,4 +45,5 @@ interface AnswerDao {
 
     @Query("SELECT * FROM answers WHERE voicePath IS NOT NULL AND voicePath != ''")
     suspend fun getVoiceAnswers(): List<Answer>
+
 }
