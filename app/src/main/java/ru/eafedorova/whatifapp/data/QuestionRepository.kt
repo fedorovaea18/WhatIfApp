@@ -14,6 +14,7 @@ class QuestionRepository(
         val savedSeedVersion = prefs.getInt("seed_version", 0)
 
         if (savedSeedVersion < SEED_VERSION) {
+            db.questionDao().deleteAll()
             db.questionDao().insertAll(
                 seedQuestions.map { Question(text = it.text, category = it.category) }
             )
@@ -34,7 +35,7 @@ class QuestionRepository(
     }
 
     companion object {
-        private const val SEED_VERSION = 2
+        private const val SEED_VERSION = 5
 
         fun create(context: Context): QuestionRepository {
             return QuestionRepository(
