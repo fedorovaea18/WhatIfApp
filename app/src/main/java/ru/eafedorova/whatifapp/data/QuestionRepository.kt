@@ -35,7 +35,7 @@ class QuestionRepository(
     }
 
     companion object {
-        private const val SEED_VERSION = 5
+        private const val SEED_VERSION = 6
 
         fun create(context: Context): QuestionRepository {
             return QuestionRepository(
