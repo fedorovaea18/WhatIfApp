@@ -1,5 +1,6 @@
 package ru.eafedorova.whatifapp.audio
 
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,8 @@ class VoicePlayer {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     fun play(filePath: String, onComplete: () -> Unit = {}) {
+        android.util.Log.d("VoicePlayer", "play: $filePath")
+
         if (currentPath == filePath && player != null) {
             if (_isPlaying.value) return
             player?.start()
@@ -41,12 +44,22 @@ class VoicePlayer {
         releasePlayer()
 
         val file = File(filePath)
+        android.util.Log.d("VoicePlayer", "file exists=${file.exists()}, size=${file.length()}")
+
         if (!file.exists()) {
+            android.util.Log.e("VoicePlayer", "file does not exist")
             onComplete()
             return
         }
 
-        val mp = MediaPlayer()
+        val mp = MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+        }
         player = mp
         currentPath = filePath
 
@@ -54,13 +67,16 @@ class VoicePlayer {
             mp.setDataSource(filePath)
             mp.prepare()
             mp.start()
+            android.util.Log.d("VoicePlayer", "started, duration=${mp.duration}")
         } catch (e: Exception) {
+            android.util.Log.e("VoicePlayer", "play error", e)
             releasePlayer()
             onComplete()
             return
         }
 
         mp.setOnCompletionListener {
+            android.util.Log.d("VoicePlayer", "onCompletion")
             releasePlayer()
             onComplete()
         }
@@ -95,10 +111,6 @@ class VoicePlayer {
 
     fun isCurrentFile(filePath: String): Boolean = currentPath == filePath
 
-    /**
-     * Единственное место, где освобождается MediaPlayer.
-     * Идемпотентно: можно вызывать сколько угодно раз.
-     */
     private fun releasePlayer() {
         stopProgressUpdates()
         val mp = player

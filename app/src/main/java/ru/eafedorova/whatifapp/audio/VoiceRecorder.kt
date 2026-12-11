@@ -1,3 +1,5 @@
+package ru.eafedorova.whatifapp.audio
+
 import android.content.Context
 import android.media.MediaRecorder
 import android.os.Build
@@ -11,8 +13,8 @@ class VoiceRecorder(private val context: Context) {
 
     fun start(): File? {
         try {
-
             currentFile = File(context.cacheDir, "record_${System.currentTimeMillis()}.m4a")
+            android.util.Log.d("VoiceRecorder", "start: file=${currentFile?.absolutePath}")
 
             mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
@@ -24,15 +26,18 @@ class VoiceRecorder(private val context: Context) {
             mediaRecorder?.setAudioSource(MediaRecorder.AudioSource.MIC)
             mediaRecorder?.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             mediaRecorder?.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-
+            mediaRecorder?.setAudioChannels(1)
+            mediaRecorder?.setAudioSamplingRate(44100)
+            mediaRecorder?.setAudioEncodingBitRate(128000)
             mediaRecorder?.setOutputFile(currentFile?.absolutePath)
 
             mediaRecorder?.prepare()
             mediaRecorder?.start()
 
+            android.util.Log.d("VoiceRecorder", "started OK")
             return currentFile
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("VoiceRecorder", "start error", e)
             return null
         }
     }
@@ -40,16 +45,30 @@ class VoiceRecorder(private val context: Context) {
     fun stop(): File? {
         try {
             mediaRecorder?.stop()
+            android.util.Log.d("VoiceRecorder", "stopped OK")
+        } catch (e: Exception) {
+            android.util.Log.e("VoiceRecorder", "stop error", e)
+        }
+        try {
             mediaRecorder?.release()
         } catch (e: Exception) {
             e.printStackTrace()
+        }
+        mediaRecorder = null
+
+        val exists = currentFile?.exists() == true
+        val size = currentFile?.length() ?: 0L
+        android.util.Log.d("VoiceRecorder", "file exists=$exists size=$size path=${currentFile?.absolutePath}")
+
+        return if (exists && size > 0L) {
+            currentFile
+        } else {
             currentFile?.delete()
             currentFile = null
-        } finally {
-            mediaRecorder = null
+            null
         }
-        return currentFile
     }
+
 
     fun cancel() {
         try {
@@ -72,7 +91,7 @@ class VoiceRecorder(private val context: Context) {
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
+    @RequiresApi(Build.VERSION_CODES.N)
     fun pause() {
         try {
             mediaRecorder?.pause()
@@ -81,7 +100,7 @@ class VoiceRecorder(private val context: Context) {
         }
     }
 
-    @RequiresApi(Build.VERSION_CODES.R)
+    @RequiresApi(Build.VERSION_CODES.N)
     fun resume() {
         try {
             mediaRecorder?.resume()

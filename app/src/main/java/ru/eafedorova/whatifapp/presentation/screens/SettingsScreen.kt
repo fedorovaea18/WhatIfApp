@@ -77,6 +77,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -405,9 +406,11 @@ fun SettingsScreen(onBack: () -> Unit) {
                                         status.canShow -> {
                                             applyNotificationsEnabled(true)
                                         }
+
                                         !status.channelEnabled -> {
                                             applyNotificationsEnabled(false)
                                         }
+
                                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                                 !status.permissionGranted -> {
                                             awaitingPermission = true
@@ -415,6 +418,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                                 Manifest.permission.POST_NOTIFICATIONS
                                             )
                                         }
+
                                         else -> applyNotificationsEnabled(true)
                                     }
                                 }
@@ -533,13 +537,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                             Spacer(Modifier.height(12.dp))
                             Card(
                                 colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                                        .copy(alpha = 0.5f)
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
                                 ),
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
+
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
                                             imageVector = androidx.compose.material.icons.Icons.Default.NotificationsOff,
@@ -549,39 +553,46 @@ fun SettingsScreen(onBack: () -> Unit) {
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = "Уведомления сейчас выключены",
+                                            text = "Уведомления отключены",
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
                                     }
+
                                     Spacer(Modifier.height(4.dp))
+
                                     Text(
-                                        text = "Чтобы не пропустить вопрос, их нужно включить в настройках",
+                                        text = "Разреши доступ в настройках, чтобы они заработали.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Spacer(Modifier.height(4.dp))
-                                    Box(modifier = Modifier.minimumInteractiveComponentSize()) {
-                                        TextButton(
-                                            onClick = {
+
+                                    Spacer(Modifier.height(8.dp))
+
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
                                                 awaitingPermission = true
                                                 openNotificationSettings()
-                                            },
-                                            contentPadding = PaddingValues(vertical = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = "В настройки",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Icon(
-                                                imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowRight,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp),
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
+                                            }
+                                            .padding(vertical = 4.dp, horizontal = 0.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Разрешить",
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = androidx.compose.material.icons.Icons.Default.KeyboardArrowRight,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                 }
                             }

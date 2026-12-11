@@ -1,6 +1,5 @@
 package ru.eafedorova.whatifapp.presentation.screens
 
-import VoiceRecorder
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -73,6 +72,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.eafedorova.whatifapp.R
 import ru.eafedorova.whatifapp.audio.VoicePlayer
+import ru.eafedorova.whatifapp.audio.VoiceRecorder
 import ru.eafedorova.whatifapp.data.Answer
 import ru.eafedorova.whatifapp.data.Question
 import ru.eafedorova.whatifapp.data.QuestionRepository
@@ -112,12 +112,14 @@ fun AnswerScreen(
     var isRecording by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var hasRecordedAudio by remember { mutableStateOf(false) }
 
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
     var recordingTime by remember { mutableIntStateOf(0) }
     var amplitude by remember { mutableStateOf(List(24) { 0f }) }
+    var finalAmplitude by remember { mutableStateOf(List(24) { 0.1f }) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -135,6 +137,7 @@ fun AnswerScreen(
         if (granted) {
             voiceFile = recorder.start()
             isRecording = true
+            hasRecordedAudio = false
         } else {
             isPreparingToRecord = false
             scope.launch {
@@ -162,6 +165,7 @@ fun AnswerScreen(
                 isRecording = true
                 isPaused = false
                 recordingTime = 0
+                hasRecordedAudio = false
             } catch (e: Exception) {
                 e.printStackTrace()
                 scope.launch {
@@ -180,8 +184,10 @@ fun AnswerScreen(
     }
 
     fun stopRecording() {
+        finalAmplitude = amplitude
         voiceFile = recorder.stop()
         isRecording = false
+        hasRecordedAudio = true
     }
 
     LaunchedEffect(isRecording, isPaused) {
@@ -198,18 +204,33 @@ fun AnswerScreen(
                     kotlinx.coroutines.delay(100)
                     if (isRecording && !isPaused) {
                         val rawAmplitude = recorder.getAmplitude().toFloat()
-                        val normalized = (rawAmplitude / 32767f * 1.5f).coerceIn(0.05f, 1f)
+
+                        val logAmp = if (rawAmplitude > 0f) {
+                            (Math.log10(rawAmplitude.toDouble() + 1.0) / 2.8).toFloat()
+                        } else {
+                            0f
+                        }
+                        val normalized = logAmp.coerceIn(0f, 1.0f)
 
                         val baseWave = List(24) { index ->
-                            val center = 11.5f
-                            val distanceFromCenter = kotlin.math.abs(index - center)
-                            val arcFactor = (1f - (distanceFromCenter / 14f)).coerceIn(0.1f, 1f)
-                            (arcFactor * normalized).coerceIn(0.05f, 1f)
+                            val pattern = kotlin.math.abs(
+                                kotlin.math.sin(index * 0.8f) * 0.5f +
+                                        kotlin.math.cos(index * 2.3f) * 0.3f +
+                                        kotlin.math.sin(index * 1.1f) * 0.2f
+                            )
+
+                            val minHeight = 0.125f
+                            val maxHeight = 0.875f
+
+                            val targetHeight = minHeight + (pattern * normalized * (maxHeight - minHeight))
+
+                            targetHeight.coerceIn(minHeight, maxHeight)
                         }
 
-                        amplitude = amplitude.zip(baseWave) { old, new ->
-                            old * 0.3f + new * 0.7f
+                        val newAmplitude = amplitude.zip(baseWave) { old, new ->
+                            old * 0.85f + new * 0.15f
                         }
+                        amplitude = newAmplitude
                     }
                 }
             }
@@ -217,7 +238,7 @@ fun AnswerScreen(
             launch {
                 kotlinx.coroutines.delay(50)
                 if (isRecording && isPaused) {
-                    val targetAmplitude = List(24) { 0.05f }
+                    val targetAmplitude = List(24) { 0.125f }
                     repeat(10) {
                         amplitude = amplitude.zip(targetAmplitude) { old, target ->
                             old + (target - old) * 0.2f
@@ -380,6 +401,9 @@ fun AnswerScreen(
                                 isRecording = false
                                 isPaused = false
                                 isPreparingToRecord = false
+                                hasRecordedAudio = false
+                                voiceFile = null
+                                finalAmplitude = List(24) { 0.1f }
                             },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -389,11 +413,9 @@ fun AnswerScreen(
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Закрыть",
-                                //modifier = Modifier.size(28.dp),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
-
 
                         Column(
                             modifier = Modifier
@@ -401,7 +423,6 @@ fun AnswerScreen(
                                 .padding(start = 24.dp, end = 24.dp, top = 64.dp, bottom = 32.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            //Spacer(Modifier.height(40.dp))
                             Spacer(Modifier.weight(0.5f))
 
                             if (isRecording && !isPaused) {
@@ -449,23 +470,25 @@ fun AnswerScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(Modifier.height(32.dp))
+
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(64.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            .height(56.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        amplitude.forEach { amp ->
+                                        finalAmplitude.forEach { amp ->
                                             Box(
                                                 modifier = Modifier
-                                                    .weight(1f)
+                                                    .width(4.dp)
                                                     .fillMaxHeight(amp)
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                                                    .clip(RoundedCornerShape(3.dp))
+                                                    .background(MaterialTheme.colorScheme.primary)
                                             )
                                         }
                                     }
+
                                     Spacer(Modifier.weight(1f))
                                     Button(
                                         onClick = {
@@ -507,7 +530,7 @@ fun AnswerScreen(
 
                             Spacer(Modifier.height(32.dp))
 
-                            if (voiceFile == null) {
+                            if (!hasRecordedAudio) {
                                 Text(
                                     text = String.format(
                                         "%02d:%02d",
@@ -529,21 +552,17 @@ fun AnswerScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(64.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        .height(56.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     amplitude.forEach { amp ->
                                         Box(
                                             modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight(if (isRecording && !isPaused) amp else 0.1f)
+                                                .width(4.dp)
+                                                .fillMaxHeight(if (isRecording && !isPaused) amp else 0.125f)
                                                 .clip(RoundedCornerShape(3.dp))
-                                                .background(
-                                                    MaterialTheme.colorScheme.primary.copy(
-                                                        alpha = if (isRecording && !isPaused) 1f else 0.3f
-                                                    )
-                                                )
+                                                .background(MaterialTheme.colorScheme.primary)
                                         )
                                     }
                                 }
@@ -551,7 +570,7 @@ fun AnswerScreen(
 
                             Spacer(Modifier.weight(1f))
 
-                            if (!isRecording && !isPaused && voiceFile == null) {
+                            if (!isRecording && !isPaused && !hasRecordedAudio) {
                                 Button(
                                     onClick = {
                                         if (vibrationEnabled) {
@@ -916,6 +935,7 @@ fun AnswerScreen(
                         )
                     }
 
+
                     Button(
                         onClick = {
                             if (isClearingVoice) {
@@ -929,6 +949,8 @@ fun AnswerScreen(
                                 isPlaying = false
                                 voiceFile?.delete()
                                 voiceFile = null
+                                hasRecordedAudio = false
+                                finalAmplitude = List(24) { 0.1f }
                             } else {
                                 text = ""
                             }
