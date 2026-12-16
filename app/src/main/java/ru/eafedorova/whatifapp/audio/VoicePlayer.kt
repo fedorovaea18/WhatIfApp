@@ -18,6 +18,8 @@ class VoicePlayer {
     private var player: MediaPlayer? = null
     private var currentPath: String? = null
 
+    private var playbackStartTime = 0L
+
     private val _position = MutableStateFlow(0)
     val position: StateFlow<Int> = _position.asStateFlow()
 
@@ -31,13 +33,20 @@ class VoicePlayer {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     fun play(filePath: String, onComplete: () -> Unit = {}) {
-        android.util.Log.d("VoicePlayer", "play: $filePath")
+        android.util.Log.d("VoicePlayer", "play called: $filePath, currentPath=$currentPath")
 
         if (currentPath == filePath && player != null) {
             if (_isPlaying.value) return
-            player?.start()
-            _isPlaying.value = true
-            startProgressUpdates()
+            try {
+                player?.start()
+                playbackStartTime = System.currentTimeMillis()
+                _isPlaying.value = true
+                startProgressUpdates()
+            } catch (e: Exception) {
+                android.util.Log.e("VoicePlayer", "resume same file error", e)
+                releasePlayer()
+                onComplete()
+            }
             return
         }
 
@@ -46,8 +55,8 @@ class VoicePlayer {
         val file = File(filePath)
         android.util.Log.d("VoicePlayer", "file exists=${file.exists()}, size=${file.length()}")
 
-        if (!file.exists()) {
-            android.util.Log.e("VoicePlayer", "file does not exist")
+        if (!file.exists() || file.length() == 0L) {
+            android.util.Log.e("VoicePlayer", "file does not exist or is empty")
             onComplete()
             return
         }
@@ -63,28 +72,55 @@ class VoicePlayer {
         player = mp
         currentPath = filePath
 
+        mp.setOnCompletionListener {
+            android.util.Log.d("VoicePlayer", "onCompletion at pos=${mp.currentPosition}")
+            releasePlayer()
+            onComplete()
+        }
+
+        mp.setOnErrorListener { _, what, extra ->
+            android.util.Log.e("VoicePlayer", "onError what=$what extra=$extra")
+            releasePlayer()
+            onComplete()
+            true
+        }
+
+        _position.value = 0
+        _duration.value = 0
+        _isPlaying.value = true
+
         try {
             mp.setDataSource(filePath)
-            mp.prepare()
-            mp.start()
-            android.util.Log.d("VoicePlayer", "started, duration=${mp.duration}")
+            val retriever = android.media.MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(filePath)
+                val dur = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                android.util.Log.d("VoicePlayer", "retriever duration=$dur")
+            } catch (e: Exception) {
+                android.util.Log.e("VoicePlayer", "retriever error", e)
+            } finally {
+                retriever.release()
+            }
+            mp.prepareAsync()
+            mp.setOnPreparedListener { prepared ->
+                android.util.Log.d("VoicePlayer", "prepared, duration=${prepared.duration}")
+                try {
+                    prepared.start()
+                    playbackStartTime = System.currentTimeMillis()
+                    _duration.value = prepared.duration
+                    _position.value = 0
+                    startProgressUpdates()
+                } catch (e: Exception) {
+                    android.util.Log.e("VoicePlayer", "start after prepare error", e)
+                    releasePlayer()
+                    onComplete()
+                }
+            }
         } catch (e: Exception) {
             android.util.Log.e("VoicePlayer", "play error", e)
             releasePlayer()
             onComplete()
-            return
         }
-
-        mp.setOnCompletionListener {
-            android.util.Log.d("VoicePlayer", "onCompletion")
-            releasePlayer()
-            onComplete()
-        }
-
-        _duration.value = mp.duration
-        _position.value = 0
-        _isPlaying.value = true
-        startProgressUpdates()
     }
 
     fun pause() {
@@ -106,12 +142,14 @@ class VoicePlayer {
     }
 
     fun stop() {
+        android.util.Log.d("VoicePlayer", "stop() called")
         releasePlayer()
     }
 
     fun isCurrentFile(filePath: String): Boolean = currentPath == filePath
 
     private fun releasePlayer() {
+        android.util.Log.d("VoicePlayer", "releasePlayer() called, currentPath=$currentPath")
         stopProgressUpdates()
         val mp = player
         player = null
@@ -137,13 +175,14 @@ class VoicePlayer {
         progressJob = scope.launch {
             while (true) {
                 val mp = player ?: break
-                val pos = try {
-                    mp.currentPosition
-                } catch (_: IllegalStateException) {
+                if (!mp.isPlaying && _position.value > 0) {
                     break
                 }
+                val elapsed = (System.currentTimeMillis() - playbackStartTime).toInt()
+                val pos = elapsed.coerceAtMost(_duration.value)
                 _position.value = pos
-                delay(200)
+                android.util.Log.d("VoicePlayer", "progress elapsed=$elapsed pos=$pos duration=${_duration.value}")
+                delay(100)
             }
         }
     }

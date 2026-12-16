@@ -51,6 +51,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,9 @@ import ru.eafedorova.whatifapp.presentation.components.SimpleSnackbar
 import ru.eafedorova.whatifapp.presentation.ui.theme.customColors
 import ru.eafedorova.whatifapp.presentation.ui.theme.labelCapsSmall
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 @RequiresApi(Build.VERSION_CODES.R)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,14 +125,35 @@ fun AnswerScreen(
     var amplitude by remember { mutableStateOf(List(24) { 0f }) }
     var finalAmplitude by remember { mutableStateOf(List(24) { 0.1f }) }
 
+    var recordedFrames by remember { mutableStateOf<List<List<Float>>>(emptyList()) }
+
+    var playingAmplitude by remember { mutableStateOf(List(24) { 0.1f }) }
+
     val snackbarHostState = remember { SnackbarHostState() }
 
     var snackbarIcon by remember { mutableStateOf<Painter?>(null) }
     val micIcon = painterResource(id = R.drawable.ic_microphone)
     val checkIcon = painterResource(id = R.drawable.ic_check)
 
+    val playbackPosition by player.position.collectAsState()
+
     LaunchedEffect(Unit) {
         vibrationEnabled = themePrefs.getVibrationEnabled()
+    }
+
+    LaunchedEffect(isPlaying, playbackPosition) {
+        android.util.Log.d("Wave", "effect: isPlaying=$isPlaying pos=$playbackPosition frames=${recordedFrames.size}")
+        if (isPlaying) {
+            val frames = recordedFrames
+            if (frames.isNotEmpty()) {
+                val frameIndex = (playbackPosition / 100).coerceIn(0, frames.lastIndex)
+                playingAmplitude = frames[frameIndex]
+            } else {
+                playingAmplitude = finalAmplitude
+            }
+        } else {
+            playingAmplitude = finalAmplitude
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -153,6 +178,7 @@ fun AnswerScreen(
     }
 
     fun startRecording() {
+        android.util.Log.d("AnswerScreen", "startRecording called, isRecording=$isRecording, recordedFrames=${recordedFrames.size}")
         if (isRecording) return
 
         val hasPermission = ContextCompat.checkSelfPermission(
@@ -166,6 +192,8 @@ fun AnswerScreen(
                 isPaused = false
                 recordingTime = 0
                 hasRecordedAudio = false
+                recordedFrames = emptyList()
+                amplitude = List(24) { 0f }
             } catch (e: Exception) {
                 e.printStackTrace()
                 scope.launch {
@@ -212,25 +240,26 @@ fun AnswerScreen(
                         }
                         val normalized = logAmp.coerceIn(0f, 1.0f)
 
-                        val baseWave = List(24) { index ->
+                        val baseWave: List<Float> = List(24) { index ->
                             val pattern = kotlin.math.abs(
                                 kotlin.math.sin(index * 0.8f) * 0.5f +
                                         kotlin.math.cos(index * 2.3f) * 0.3f +
                                         kotlin.math.sin(index * 1.1f) * 0.2f
                             )
-
                             val minHeight = 0.125f
                             val maxHeight = 0.875f
-
                             val targetHeight = minHeight + (pattern * normalized * (maxHeight - minHeight))
-
                             targetHeight.coerceIn(minHeight, maxHeight)
                         }
 
-                        val newAmplitude = amplitude.zip(baseWave) { old, new ->
+                        val newAmplitude: List<Float> = amplitude.zip(baseWave) { old, new ->
                             old * 0.85f + new * 0.15f
                         }
                         amplitude = newAmplitude
+
+                        if (recordedFrames.size < 3000) {
+                            recordedFrames = recordedFrames + listOf(newAmplitude)
+                        }
                     }
                 }
             }
@@ -404,6 +433,8 @@ fun AnswerScreen(
                                 hasRecordedAudio = false
                                 voiceFile = null
                                 finalAmplitude = List(24) { 0.1f }
+                                recordedFrames = emptyList()
+                                amplitude = List(24) { 0f }
                             },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
@@ -458,8 +489,15 @@ fun AnswerScreen(
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                     Spacer(Modifier.height(32.dp))
+
+                                    val displaySeconds = when {
+                                        isPlaying && playbackPosition > 0 -> playbackPosition / 1000
+                                        isPlaying -> recordingTime
+                                        playbackPosition > 0 -> playbackPosition / 1000
+                                        else -> recordingTime
+                                    }
                                     Text(
-                                        text = String.format("%02d:%02d", recordingTime / 60, recordingTime % 60),
+                                        text = String.format("%02d:%02d", displaySeconds / 60, displaySeconds % 60),
                                         style = MaterialTheme.typography.displayLarge,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -478,7 +516,8 @@ fun AnswerScreen(
                                         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        finalAmplitude.forEach { amp ->
+                                        val wave = if (isPlaying) playingAmplitude else finalAmplitude
+                                        wave.forEach { amp ->
                                             Box(
                                                 modifier = Modifier
                                                     .width(4.dp)
@@ -492,12 +531,31 @@ fun AnswerScreen(
                                     Spacer(Modifier.weight(1f))
                                     Button(
                                         onClick = {
+                                            android.util.Log.d("AnswerScreen", "play button clicked, isPlaying=$isPlaying")
                                             if (isPlaying) {
                                                 player.stop()
                                                 isPlaying = false
                                             } else {
-                                                isPlaying = true
-                                                player.play(voiceFile!!.absolutePath) { isPlaying = false }
+                                                val file = voiceFile
+                                                android.util.Log.d("AnswerScreen", "voiceFile=$file, exists=${file?.exists()}, size=${file?.length()}")
+                                                if (file == null || !file.exists() || file.length() == 0L) {
+                                                    android.util.Log.d("AnswerScreen", "file invalid, showing snackbar")
+                                                    scope.launch {
+                                                        snackbarIcon = micIcon
+                                                        val job = launch {
+                                                            snackbarHostState.showSnackbar("Запись не сохранилась, попробуй ещё раз")
+                                                        }
+                                                        delay(2500)
+                                                        job.cancel()
+                                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                                    }
+                                                } else {
+                                                    android.util.Log.d("AnswerScreen", "calling player.play()")
+                                                    isPlaying = true
+                                                    player.play(file.absolutePath) {
+                                                        isPlaying = false
+                                                    }
+                                                }
                                             }
                                         },
                                         modifier = Modifier
@@ -951,6 +1009,8 @@ fun AnswerScreen(
                                 voiceFile = null
                                 hasRecordedAudio = false
                                 finalAmplitude = List(24) { 0.1f }
+                                recordedFrames = emptyList()
+                                amplitude = List(24) { 0f }
                             } else {
                                 text = ""
                             }

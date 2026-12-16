@@ -10,6 +10,7 @@ class VoiceRecorder(private val context: Context) {
 
     private var mediaRecorder: MediaRecorder? = null
     private var currentFile: File? = null
+    private var isPaused = false
 
     fun start(): File? {
         try {
@@ -24,15 +25,16 @@ class VoiceRecorder(private val context: Context) {
             }
 
             mediaRecorder?.setAudioSource(MediaRecorder.AudioSource.MIC)
-            mediaRecorder?.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            mediaRecorder?.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS)
             mediaRecorder?.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             mediaRecorder?.setAudioChannels(1)
             mediaRecorder?.setAudioSamplingRate(44100)
-            mediaRecorder?.setAudioEncodingBitRate(128000)
+            mediaRecorder?.setAudioEncodingBitRate(64000)
             mediaRecorder?.setOutputFile(currentFile?.absolutePath)
 
             mediaRecorder?.prepare()
             mediaRecorder?.start()
+            isPaused = false
 
             android.util.Log.d("VoiceRecorder", "started OK")
             return currentFile
@@ -44,6 +46,10 @@ class VoiceRecorder(private val context: Context) {
 
     fun stop(): File? {
         try {
+            if (isPaused) {
+                mediaRecorder?.resume()
+                isPaused = false
+            }
             mediaRecorder?.stop()
             android.util.Log.d("VoiceRecorder", "stopped OK")
         } catch (e: Exception) {
@@ -69,9 +75,12 @@ class VoiceRecorder(private val context: Context) {
         }
     }
 
-
     fun cancel() {
         try {
+            if (isPaused) {
+                mediaRecorder?.resume()
+                isPaused = false
+            }
             mediaRecorder?.stop()
             mediaRecorder?.release()
         } catch (e: Exception) {
@@ -80,6 +89,7 @@ class VoiceRecorder(private val context: Context) {
             mediaRecorder = null
             currentFile?.delete()
             currentFile = null
+            isPaused = false
         }
     }
 
@@ -95,6 +105,7 @@ class VoiceRecorder(private val context: Context) {
     fun pause() {
         try {
             mediaRecorder?.pause()
+            isPaused = true
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -104,6 +115,7 @@ class VoiceRecorder(private val context: Context) {
     fun resume() {
         try {
             mediaRecorder?.resume()
+            isPaused = false
         } catch (e: Exception) {
             e.printStackTrace()
         }
