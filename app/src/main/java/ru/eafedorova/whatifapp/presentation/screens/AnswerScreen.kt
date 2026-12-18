@@ -21,12 +21,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
@@ -83,9 +86,23 @@ import ru.eafedorova.whatifapp.presentation.components.SimpleSnackbar
 import ru.eafedorova.whatifapp.presentation.ui.theme.customColors
 import ru.eafedorova.whatifapp.presentation.ui.theme.labelCapsSmall
 import java.io.File
-import kotlin.math.abs
-import kotlin.math.cos
+import kotlin.math.PI
+import kotlin.math.pow
 import kotlin.math.sin
+
+private const val WAVE_BAR_COUNT = 20
+
+private fun buildWaveTemplate(count: Int): List<Float> {
+    require(count % 2 == 0) { "count должен быть чётным" }
+    val half = count / 2
+    val left = List(half) { i ->
+        val t = i / (half - 1f)
+        val envelope = sin(t * PI.toFloat() / 2f).pow(1.6f)
+        val bumps = 0.22f * sin(t * PI.toFloat() * 6f)
+        (0.08f + 0.85f * envelope + bumps).coerceIn(0.08f, 1f)
+    }
+    return left + left.reversed()
+}
 
 @RequiresApi(Build.VERSION_CODES.R)
 @OptIn(ExperimentalMaterial3Api::class)
@@ -124,12 +141,14 @@ fun AnswerScreen(
     val isFocused by interactionSource.collectIsFocusedAsState()
 
     var recordingTime by remember { mutableIntStateOf(0) }
-    var amplitude by remember { mutableStateOf(List(24) { 0f }) }
-    var finalAmplitude by remember { mutableStateOf(List(24) { 0.1f }) }
+    var amplitude by remember { mutableStateOf(List(WAVE_BAR_COUNT) { 0f }) }
+    var finalAmplitude by remember { mutableStateOf(List(WAVE_BAR_COUNT) { 0.1f }) }
 
     var recordedFrames by remember { mutableStateOf<List<List<Float>>>(emptyList()) }
 
-    var playingAmplitude by remember { mutableStateOf(List(24) { 0.1f }) }
+    var playingAmplitude by remember { mutableStateOf(List(WAVE_BAR_COUNT) { 0.1f }) }
+
+    val waveTemplate = remember { buildWaveTemplate(WAVE_BAR_COUNT) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -195,7 +214,7 @@ fun AnswerScreen(
                 recordingTime = 0
                 hasRecordedAudio = false
                 recordedFrames = emptyList()
-                amplitude = List(24) { 0f }
+                amplitude = List(WAVE_BAR_COUNT) { 0f }
                 stoppedPosition = -1
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -229,7 +248,7 @@ fun AnswerScreen(
             voiceFile = null
             hasRecordedAudio = false
             recordingTime = 0
-            amplitude = List(24) { 0f }
+            amplitude = List(WAVE_BAR_COUNT) { 0f }
             recordedFrames = emptyList()
             isPreparingToRecord = true
         }
@@ -257,39 +276,21 @@ fun AnswerScreen(
                         }
                         val normalized = logAmp.coerceIn(0f, 1.0f)
 
-                        val baseWave: List<Float> = List(24) { index ->
-                            val pattern = kotlin.math.abs(
-                                kotlin.math.sin(index * 0.8f) * 0.5f +
-                                        kotlin.math.cos(index * 2.3f) * 0.3f +
-                                        kotlin.math.sin(index * 1.1f) * 0.2f
-                            )
-                            val minHeight = 0.125f
-                            val maxHeight = 0.875f
-                            val targetHeight = minHeight + (pattern * normalized * (maxHeight - minHeight))
-                            targetHeight.coerceIn(minHeight, maxHeight)
+                        val noiseFloor = 0.08f
+                        val gated = ((normalized - noiseFloor) / (1f - noiseFloor)).coerceIn(0f, 1f)
+
+                        val baseWave: List<Float> = waveTemplate.map { shape ->
+                            (shape * gated).coerceIn(0.08f, 1f)
                         }
 
                         val newAmplitude: List<Float> = amplitude.zip(baseWave) { old, new ->
-                            old * 0.85f + new * 0.15f
+                            old * 0.55f + new * 0.45f
                         }
                         amplitude = newAmplitude
 
                         if (recordedFrames.size < 3000) {
                             recordedFrames = recordedFrames + listOf(newAmplitude)
                         }
-                    }
-                }
-            }
-        } else if (isRecording && isPaused) {
-            launch {
-                kotlinx.coroutines.delay(50)
-                if (isRecording && isPaused) {
-                    val targetAmplitude = List(24) { 0.125f }
-                    repeat(10) {
-                        amplitude = amplitude.zip(targetAmplitude) { old, target ->
-                            old + (target - old) * 0.2f
-                        }
-                        kotlinx.coroutines.delay(30)
                     }
                 }
             }
@@ -417,12 +418,19 @@ fun AnswerScreen(
             }
             Spacer(Modifier.height(8.dp))
 
-            Text(
-                text = question.text,
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.height(24.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 132.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = question.text,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(Modifier.height(16.dp))
 
             Card(
                 modifier = Modifier
@@ -449,9 +457,9 @@ fun AnswerScreen(
                                 isPreparingToRecord = false
                                 hasRecordedAudio = false
                                 voiceFile = null
-                                finalAmplitude = List(24) { 0.1f }
+                                finalAmplitude = List(WAVE_BAR_COUNT) { 0.1f }
                                 recordedFrames = emptyList()
-                                amplitude = List(24) { 0f }
+                                amplitude = List(WAVE_BAR_COUNT) { 0f }
                                 stoppedPosition = -1
                             },
                             modifier = Modifier
@@ -469,75 +477,86 @@ fun AnswerScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 24.dp, end = 24.dp, top = 64.dp, bottom = 24.dp),
+                                .padding(start = 24.dp, end = 24.dp, top = 44.dp, bottom = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Spacer(Modifier.weight(0.5f))
+                            Spacer(Modifier.weight(1f))
 
-                            if (isRecording && !isPaused) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.customColors.attention)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier.height(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isRecording && !isPaused) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.customColors.attention)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "ИДЁТ ЗАПИСЬ",
+                                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                                            color = MaterialTheme.customColors.attention
+                                        )
+                                    }
+                                } else if (isPaused) {
                                     Text(
-                                        text = "ИДЁТ ЗАПИСЬ",
+                                        text = "ПАУЗА",
                                         style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
-                                        color = MaterialTheme.customColors.attention
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    Text(
+                                        text = "ГОТОВ К ЗАПИСИ",
+                                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                            } else if (isPaused) {
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+
+                            Box(
+                                modifier = Modifier.height(96.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
-                                    text = "ПАУЗА",
-                                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else {
-                                Text(
-                                    text = "ГОТОВ К ЗАПИСИ",
-                                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = String.format("%02d:%02d", recordingTime / 60, recordingTime % 60),
+                                    style = MaterialTheme.typography.displayLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
 
-                            Spacer(Modifier.height(24.dp))
-
-                            Text(
-                                text = String.format("%02d:%02d", recordingTime / 60, recordingTime % 60),
-                                style = MaterialTheme.typography.displayLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = if (isPaused) "Твоя мысль на паузе" else "Говори в своём ритме",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
-                            Spacer(Modifier.height(24.dp))
+                            Spacer(Modifier.height(12.dp))
 
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(56.dp),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                    .height(64.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 amplitude.forEach { amp ->
                                     Box(
                                         modifier = Modifier
                                             .width(4.dp)
-                                            .fillMaxHeight(if (isRecording && !isPaused) amp else 0.125f)
+                                            .fillMaxHeight(if (isRecording) amp.coerceAtLeast(0.08f) else 0.15f)
                                             .clip(RoundedCornerShape(3.dp))
                                             .background(MaterialTheme.colorScheme.primary)
                                     )
                                 }
                             }
 
-                            Spacer(Modifier.weight(1f))
+                            Spacer(Modifier.weight(0.8f))
 
                             if (!isRecording && !isPaused && !hasRecordedAudio) {
                                 Button(
@@ -562,7 +581,12 @@ fun AnswerScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Начать запись", style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        "Начать запись",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             } else if (isRecording || isPaused) {
                                 Row(
@@ -589,7 +613,12 @@ fun AnswerScreen(
                                         )
                                     ) {
                                         if (isPaused) {
-                                            Text("Продолжить", style = MaterialTheme.typography.labelLarge)
+                                            Text(
+                                                "Продолжить",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
                                         } else {
                                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Box(
@@ -604,7 +633,12 @@ fun AnswerScreen(
                                                 )
                                             }
                                             Spacer(Modifier.width(8.dp))
-                                            Text("Пауза", style = MaterialTheme.typography.labelLarge)
+                                            Text(
+                                                "Пауза",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
                                         }
                                     }
 
@@ -628,10 +662,17 @@ fun AnswerScreen(
                                                 .background(MaterialTheme.colorScheme.onPrimary)
                                         )
                                         Spacer(Modifier.width(8.dp))
-                                        Text("Стоп", style = MaterialTheme.typography.labelLarge)
+                                        Text(
+                                            "Стоп",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
                                     }
                                 }
                             }
+
+                            Spacer(Modifier.weight(0.2f))
                         }
                     }
                 } else if (voiceFile != null) {
@@ -663,9 +704,9 @@ fun AnswerScreen(
                                 voiceFile?.delete()
                                 voiceFile = null
                                 hasRecordedAudio = false
-                                finalAmplitude = List(24) { 0.1f }
+                                finalAmplitude = List(WAVE_BAR_COUNT) { 0.1f }
                                 recordedFrames = emptyList()
-                                amplitude = List(24) { 0f }
+                                amplitude = List(WAVE_BAR_COUNT) { 0f }
                                 stoppedPosition = -1
                             },
                             modifier = Modifier
@@ -683,55 +724,65 @@ fun AnswerScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(start = 24.dp, end = 24.dp, top = 64.dp, bottom = 24.dp),
+                                .padding(start = 24.dp, end = 24.dp, top = 44.dp, bottom = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Spacer(Modifier.weight(0.5f))
+                            Spacer(Modifier.weight(1f))
 
-                            Text(
-                                text = headerText,
-                                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-
-                            Spacer(Modifier.height(24.dp))
-
-                            if (isPlaying || isStopped) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = String.format("%02d:%02d", displaySeconds / 60, displaySeconds % 60),
-                                        style = MaterialTheme.typography.displayLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = String.format("%02d:%02d", recordingTime / 60, recordingTime % 60),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            } else {
+                            Box(
+                                modifier = Modifier.height(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Text(
-                                    text = String.format("%02d:%02d", recordingTime / 60, recordingTime % 60),
-                                    style = MaterialTheme.typography.displayLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = headerText,
+                                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
 
                             Spacer(Modifier.height(8.dp))
+
+                            Box(
+                                modifier = Modifier.height(96.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isPlaying || isStopped) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = String.format("%02d:%02d", displaySeconds / 60, displaySeconds % 60),
+                                            style = MaterialTheme.typography.displayLarge,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = String.format("%02d:%02d", recordingTime / 60, recordingTime % 60),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = String.format("%02d:%02d", recordingTime / 60, recordingTime % 60),
+                                        style = MaterialTheme.typography.displayLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = subtitleText,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
-                            Spacer(Modifier.height(24.dp))
+                            Spacer(Modifier.height(12.dp))
 
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(56.dp),
-                                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                                    .height(64.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val wave = if (isPlaying) playingAmplitude else finalAmplitude
@@ -739,14 +790,14 @@ fun AnswerScreen(
                                     Box(
                                         modifier = Modifier
                                             .width(4.dp)
-                                            .fillMaxHeight(amp)
+                                            .fillMaxHeight(amp.coerceAtLeast(0.08f))
                                             .clip(RoundedCornerShape(3.dp))
                                             .background(MaterialTheme.colorScheme.primary)
                                     )
                                 }
                             }
 
-                            Spacer(Modifier.weight(1f))
+                            Spacer(Modifier.weight(0.8f))
 
                             Button(
                                 onClick = {
@@ -792,9 +843,13 @@ fun AnswerScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = if (isPlaying) "Остановить" else "Прослушать",
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
+
+                            Spacer(Modifier.weight(0.2f))
                         }
                     }
                 } else {
@@ -1068,16 +1123,17 @@ fun AnswerScreen(
                                     recorder.cancel()
                                     isRecording = false
                                 }
-                                isPreparingToRecord = false
+                                isPreparingToRecord = true
                                 isPaused = false
+                                recordingTime = 0
                                 player.stop()
                                 isPlaying = false
                                 voiceFile?.delete()
                                 voiceFile = null
                                 hasRecordedAudio = false
-                                finalAmplitude = List(24) { 0.1f }
+                                finalAmplitude = List(WAVE_BAR_COUNT) { 0.1f }
                                 recordedFrames = emptyList()
-                                amplitude = List(24) { 0f }
+                                amplitude = List(WAVE_BAR_COUNT) { 0f }
                                 stoppedPosition = -1
                             } else {
                                 text = ""
